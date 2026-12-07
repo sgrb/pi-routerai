@@ -148,6 +148,16 @@ async function refreshCatalog(context: RefreshModelsContext): Promise<ProviderMo
 	await startDiscovery(context, context.signal);
 	return catalog;
 }
+
+/**
+ * Whether the session's selected model belongs to this provider. The balance is a
+ * RouterAI account balance, so it says nothing about a call routed elsewhere and
+ * would read as if that provider were drawn from the same pot.
+ */
+function usesThisProvider(ctx: ExtensionContext): boolean {
+	return ctx.model?.provider === PROVIDER_ID;
+}
+
 /** Read the RouterAI key Pi already knows: stored credential first, then env. */
 async function resolveApiKey(ctx: ExtensionContext): Promise<string | undefined> {
 	try {
@@ -180,17 +190,33 @@ export default function (pi: ExtensionAPI) {
 	let inFlight = false;
 	let lastRendered: string | undefined;
 
+	/** Drop the footer entry and its cached text. */
+	function hideBalance(ctx: ExtensionContext): void {
+		lastRendered = undefined;
+		ctx.ui.setStatus(STATUS_KEY, undefined);
+	}
+
 	async function updateBalance(ctx: ExtensionContext): Promise<void> {
+		// Another provider is selected: paying for its calls out of a RouterAI
+		// balance would be wrong, so the status line does not belong on screen.
+		if (!usesThisProvider(ctx)) {
+			hideBalance(ctx);
+			return;
+		}
 		if (inFlight) return;
 		inFlight = true;
 		try {
 			const apiKey = await resolveApiKey(ctx);
 			if (!apiKey) {
-				ctx.ui.setStatus(STATUS_KEY, undefined);
-				lastRendered = undefined;
+				hideBalance(ctx);
 				return;
 			}
 			const credits = await fetchCredits(baseUrl(), apiKey);
+			// The model may have changed while the request was in flight.
+			if (!usesThisProvider(ctx)) {
+				hideBalance(ctx);
+				return;
+			}
 			const text = formatRubles(credits);
 			lastRendered = text;
 			ctx.ui.setStatus(STATUS_KEY, text);
@@ -224,6 +250,14 @@ pi.on("session_start", async (_event, ctx) => {
 		registerProvider(pi);
 		void updateBalance(ctx);
 		if (ctx.mode === "tui") startTimer(ctx);
+	});
+
+	// Switching away from RouterAI hides the balance at once; switching to it
+	// fetches a fresh value instead of showing a stale one from the last session.
+	pi.on("model_select", async (_event, ctx) => {
+		lastRendered = undefined;
+		ctx.ui.setStatus(STATUS_KEY, undefined);
+		void updateBalance(ctx);
 	});
 
 	// Refresh after each settled turn: spending happens while the agent runs.

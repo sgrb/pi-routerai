@@ -107,6 +107,12 @@ cache). Prices and availability on RouterAI change faster than that; run
 5 minutes. The balance appears as an extra footer status line in rubles, e.g.
 `₽52.75`. A failed request keeps the last good value instead of blanking it.
 
+The line only shows while the **selected model belongs to RouterAI**. Switch to
+another provider and it disappears on `model_select`; switch back and it fetches a
+fresh value. A RouterAI account balance says nothing about calls routed elsewhere,
+and leaving it on screen next to another provider's model would read as if that
+provider were billed from the same pot.
+
 ### `/routerai` command
 
 Prints the balance, the key's name and cumulative/monthly usage, and how many
